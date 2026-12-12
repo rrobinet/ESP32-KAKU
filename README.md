@@ -1,99 +1,77 @@
 # ESP-NOW – KAKU Emulation
 
-A modern ESP-NOW replacement for 433 MHz KAKU / Chacon (DiO) home automation power switching, built on ESP32 Supermini boards.
+An emulation of 433 MHz KAKU / Chacon (DiO) remote-controlled power plugs, using ESP32 boards and the ESP-NOW protocol.
 
-It keeps the simplicity of a KAKU installation (handheld remote → plug-in power switch) and adds **bidirectional feedback**, a **web interface with scheduler**, **MQTT** and **anti-replay protection**.
+This is a **challenge and evaluation project**: it explores how far ESP-NOW can emulate a KAKU system and what it brings or costs in practice. It is not a ready-made solution for hobbyists.
 
-> ⚠️ **Mains voltage.** The power switch and web controller are wired to 230 V AC. Build and wire them only if you are qualified to do so and follow your local regulations.
+> ⚠️ **Mains voltage.** The power switch and the web controller are wired to 230 V AC. Build and wire them only if you are qualified to do so and follow your local regulations.
 
-## Why ESP-NOW?
+## 1. What is KAKU?
 
-KAKU (Klik-Aan Klik-Uit) is simple, cheap and has excellent indoor range, but it is one-way (no feedback) and its codes can be replayed. Wi-Fi solves that but is heavy: connecting to a router takes seconds and a lot of energy. **ESP-NOW** sits in between: it uses the ESP32's 2.4 GHz radio at OSI layer 2 only (MAC addressing, no IP, no handshake), so a command goes out in a few milliseconds, and devices can talk both ways without a router.
+KAKU (*Klik-Aan Klik-Uit*, "click on, click off") is a popular low-cost system to switch lamps and appliances by remote control, common in the Benelux and sold under the Chacon and DiO brands. It has two parts:
 
-| | KAKU 433 MHz | Wi-Fi | ESP-NOW |
-| --- | --- | --- | --- |
-| Direction | One-way | Two-way | Two-way |
-| Setup | Plug & play | Router, association | Simple, no router |
-| Latency | Very low | Seconds at connection | A few ms |
-| Power | Very low | High | Low |
-| Indoor range | Excellent | Moderate | Moderate |
-| IP / MQTT | No | Yes | No (bridged by the web controller) |
+- a **handheld remote** with ON/OFF buttons for 4 units (16 with its slide switch) and a group button;
+- **plug-in receivers** that you pair with the remote by pressing a button on the receiver, then a button on the remote.
 
-## System
+It works at 433 MHz and needs no router, no server and no programming. It is cheap, simple, and the radio goes through walls well.
 
-| Mote | MCU | Role | Power |
-| --- | --- | --- | --- |
-| Handheld Controller (Master) | ESP32-S3 Supermini | ON/OFF/Group commands, fire-and-forget | LiPo, deep sleep |
-| Power Switch (Slave) | ESP32-C3 Supermini | Drives a relay, broadcasts its status | Mains (AC-DC 5 V) |
-| Web Controller (Master) | ESP32-S3 Supermini | Web UI, scheduler, NTP, MQTT bridge | Mains (AC-DC 5 V) |
+Its limits: communication is **one-way** (the remote never knows if the plug obeyed), the codes can be **recorded and replayed**, there is **no scheduling** beyond basic timers, and **no link to home automation** systems.
 
-## How it works
+## 2. The ESP32 approach
 
-**Broadcast and IDs.** Every message is an ESP-NOW broadcast (`FF:FF:FF:FF:FF:FF`). Slaves therefore cannot filter on the sender's MAC: they read an ID inside the payload instead. Each mote's ID is a 12-character string derived from its MAC address (*MasterID*, *SlaveID*), so no manual assignment is needed.
+This project keeps the KAKU way of working (remote → plug, units, groups, pairing by button) but replaces the 433 MHz radio with **ESP-NOW**, a protocol from Espressif that sends short messages directly between ESP32 boards over the 2.4 GHz radio: no router, no connection set-up, a few milliseconds per message, and both directions.
 
-**Pairing.** A slave ignores every master until it is paired. Press the slave's button to enter configuration mode, then press a unit's ON button on the master: the slave stores the MasterID, the unit number and the sequence number in non-volatile memory, and confirms with two relay clicks and two LED flashes. A slave can store up to 10 masters with up to 10 units each. Unit 0 is reserved for group commands; OFF while in configuration mode deregisters.
+What this adds compared to KAKU:
 
-**Units, not devices.** A master only knows *unit numbers* (1 to 16, i.e. 4 buttons × a 4-position slide switch, plus a group). A slave can answer to several units, and several slaves can share a unit:
+- **status feedback**: each plug confirms its state after every command
+- **anti-replay protection**: a recorded command cannot be reused
+- **web controller** with a weekly scheduler, a live status dashboard and an **MQTT** link to home automation
+- **rechargeable handheld** that warns when its battery is low
+
+What you give up: shorter range and wall penetration (2.4 GHz instead of 433 MHz), and a battery life of weeks to months instead of years.
+
+## 3. Architecture in short
+
+| Mote | Board | Role |
+| --- | --- | --- |
+| **Handheld Controller** (Master) | ESP32-S3 | Battery-powered remote: sends ON/OFF commands for 16 units and a group |
+| **Power Switch** (Slave) | ESP32-C3 | Mains-powered plug with a relay: executes commands, then reports its state |
+| **Web Controller** (Master) | ESP32-S3 | Mains-powered hub: web page, scheduler, status dashboard, MQTT bridge |
 
 ```
-Master A, Unit 1 → Slave 1
-Master A, Unit 3 → Slave 2
-Master A, Unit 4 → Slave 1 AND Slave 2   (both registered Unit 4)
-Master A, Group  → every slave registered in A's group
-Master B, Unit 1 → Slave 3 only
+ Handheld Controller ──ESP-NOW──►  Power Switch(es)  ──status──►  Web Controller ──Wi-Fi──► browser / MQTT
+ Web Controller      ──ESP-NOW──►  Power Switch(es)
 ```
 
-**Command message (25 bytes):** Master ID (13) · sequence number (8) · unit (1) · state (1) · group flag (1) · dim level (1, not implemented yet).
+Commands are broadcast, and each plug only obeys the remotes it has been paired with. The details are in the documents below.
 
-**Anti-replay.** Each command carries a 64-bit counter, hashed with the master's MAC address and stored in NVS so it survives reboots. A slave accepts a command only if its sequence is greater than the last one and within a window of 50. A replayed, corrupted or too-distant message is rejected, and the offending master is erased from that slave, which must then be re-paired. All paired slaves update their counter on every command from a registered master, even when it targets another slave. The hash is lightweight, not cryptographic: it stops casual replay, not a determined attacker, and ESP-NOW broadcast cannot be encrypted.
+## 4. Documentation
 
-**Status feedback.** After every validated command the slave broadcasts a status message (29 bytes: message type, SlaveID, MasterID, unit, ON/OFF). The web controller listens to all of them, so its dashboard stays correct even when a handheld sent the command. A slave that does not answer is shown as `DEAD`. Handheld masters also broadcast a *battery low* message (threshold 3.6 V).
-
-**Web controller.** It runs Wi-Fi in AP + STA mode alongside ESP-NOW and provides:
-- unit labels, registration management and manual control
-- a weekly scheduler: 4 events per day, per unit, one-minute precision, backed by a DS3231 RTC and resynchronised by NTP every 6 hours
-- a status dashboard for slaves and handheld batteries
-- an MQTT bridge that publishes every status message to your home-automation broker
-
-## Documentation
-
-| Document | Content |
+| Read this | If you want to know |
 | --- | --- |
-| **ESP-NOW KAKU – Principles** | Protocol comparison, architecture, pairing, message formats |
-| **ESP-NOW KAKU – Design** | Schematics, PCB, BOM, enclosures, assembly, firmware notes |
-| **ESP-NOW KAKU – User Manual** | Configuration, web UI, MQTT, LED status, troubleshooting |
+| **ESP-NOW KAKU – Principles** | how KAKU, Wi-Fi and ESP-NOW compare, how pairing, units, groups, anti-replay and status messages work |
+| **ESP-NOW KAKU – Design** | how to build it: schematics, PCBs, parts list, enclosures, firmware notes |
+| **ESP-NOW KAKU – User Manual** | how to use it: pairing, web interface, scheduling, MQTT, LED signals |
 
-## Repository content
+## 5. Project content
 
-| Item | Description |
+- **Firmware**: one Arduino (C++) sketch per mote, built with Arduino IDE 1.8.19 and ESP32 Board Manager 3.3.0. The handheld sleeps between button presses to save its battery.
+- **Web interface**: served by the Web Controller, it shows system information, lets you set Wi-Fi, time zone and MQTT, name and register units, program the weekly schedule (4 events per day, up to 16 units), switch units manually and monitor the plugs and the handheld batteries.
+- **PCBs**: one board per mote (handheld, power switch, web controller), designed in KiCad. Gerber files are provided, panelised in one 10 × 10 cm order. KiCad sources are not published.
+- **Enclosures**: the handheld has a 3D-printed case (two STL parts). The power switch and the web controller are built into ready-made mains enclosures.
+
+| File | Description |
 | --- | --- |
-| `ESP-S3_KAKU_MASTER_Vx.y` | Handheld Master firmware |
+| `ESP-S3_KAKU_MASTER_Vx.y` | Handheld Controller firmware |
 | `ESP-S3_KAKU_WEB_MASTER_Vx.y` | Web Controller firmware |
 | `ESP-C3_KAKU_SLAVE_Vx.y` | Power Switch firmware |
 | `ESP_KAKU_MASTER_TOP.stl`, `ESP_KAKU_MASTER_BOTTOM.stl` | Handheld enclosure (3D print) |
-| `ESP_KAKU_PCBS.ZIP` | Gerber files, 3 boards panelised in 10 × 10 cm (JLCPCB) |
+| `ESP_KAKU_PCBS.ZIP` | Gerber files for the 3 boards |
 
-KiCad sources are not published (non-standard footprints); Gerbers only.
+## 6. Before you start
 
-## Quick start
-
-1. Build the boards from the Gerbers and the Design document (an SMD hot plate is needed for the ESP32-S3 module).
-2. Install **Arduino IDE 1.8.19** with **ESP32 Board Manager 3.3.0**.
-3. Flash each firmware (`ESP32-S3 Dev Module` for masters, `ESP32-C3 Dev Module` for the slave).
-4. Pair each slave with a master (see the User Manual).
-
-Supermini tips: set *Tools › USB CDC On Boot: Enabled* before compiling; on the S3, hold **BOOT** while powering to upload. Disable `#define DEBUG` for production. Flashing a new firmware version resets the NVS, so slaves must be paired again.
-
-## Known limitations
-
-- **Wi-Fi channel:** ESP-NOW and the web controller's Wi-Fi share one channel. Use a router or access point with a **fixed channel**, or ESP-NOW is lost when the router changes channel.
-- **Range:** 2.4 GHz has less range and wall penetration than 433 MHz.
-- **Battery life:** about 700 µA in deep sleep on the handheld, so expect weeks to months between charges, not years.
-- **Security:** no encryption in broadcast mode; only the anti-replay mechanism applies.
-
-**Verdict:** best suited to fixed, mains-powered installations where the web UI and MQTT add value. For long-life battery remotes, an ATmega328 + RFM69 design remains more practical.
+Read the **Principles** document first to understand how the system works, then the **Design** document before building anything. Use the **User Manual** once the modules are running.
 
 ## License
 
-For educational and personal use. See the `LICENSE` file in each firmware package. Gerbers, STL and firmware are provided as-is, without warranty.
-
+For educational and personal use. See the `LICENSE` file in each firmware package. Provided as-is, without warranty.
