@@ -4,8 +4,6 @@ An emulation of 433 MHz KAKU / Chacon (DiO) remote-controlled power plugs, using
 
 This is a **challenge and evaluation project**: it explores how far ESP-NOW can emulate a KAKU system and what it brings or costs in practice. It is not a ready-made solution for hobbyists.
 
-> ⚠️ **Mains voltage.** The power switch and the web controller are wired to 230 V AC. Build and wire them only if you are qualified to do so and follow your local regulations.
-
 ## 1. What is KAKU?
 
 KAKU (*Klik-Aan Klik-Uit*, "click on, click off") is a popular low-cost system to switch lamps and appliances by remote control, common in the Benelux and sold under the Chacon and DiO brands. It has two parts:
