@@ -4,6 +4,8 @@ An emulation of 433 MHz KAKU / Chacon (DiO) remote-controlled power plugs, using
 
 This is a **challenge and evaluation project**: it explores how far ESP-NOW can emulate a KAKU system and what it brings or costs in practice. It is not a ready-made solution for hobbyists.
 
+> ⚠️ **Mains voltage.** The power switch and the web controller are wired to 230 V AC. Build and wire them only if you are qualified to do so and follow your local regulations.
+
 ## 1. What is KAKU?
 
 KAKU (*Klik-Aan Klik-Uit*, "click on, click off") is a popular low-cost system to switch lamps and appliances by remote control, common in the Benelux and sold under the Chacon and DiO brands. It has two parts:
@@ -45,11 +47,13 @@ Commands are broadcast, and each plug only obeys the remotes it has been paired 
 
 ## 4. Documentation
 
+All documents are in the [`docs/`](docs/) folder.
+
 | Read this | If you want to know |
 | --- | --- |
-| **ESP-NOW KAKU – Principles** | how KAKU, Wi-Fi and ESP-NOW compare, how pairing, units, groups, anti-replay and status messages work |
-| **ESP-NOW KAKU – Design** | how to build it: schematics, PCBs, parts list, enclosures, firmware notes |
-| **ESP-NOW KAKU – User Manual** | how to use it: pairing, web interface, scheduling, MQTT, LED signals |
+| [**Principles**](docs/ESP-NOW%20-%20KAKU%20Emulation%20-%20Principles%20v1.1.pdf) | how KAKU, Wi-Fi and ESP-NOW compare, how pairing, units, groups, anti-replay and status messages work |
+| [**Design**](docs/ESP-NOW%20-%20KAKU%20Emulation%20-%20Design%20v1.3.pdf) | how to build it: schematics, PCBs, parts list, enclosures, firmware notes |
+| [**User Manual**](docs/ESP-NOW%20-%20KAKU%20Emulation%20-%20User%20Manual%20v1.1.pdf) | how to use it: pairing, web interface, scheduling, MQTT, LED signals |
 
 ## 5. Project content
 
@@ -58,13 +62,20 @@ Commands are broadcast, and each plug only obeys the remotes it has been paired 
 - **PCBs**: one board per mote (handheld, power switch, web controller), designed in KiCad. Gerber files are provided, panelised in one 10 × 10 cm order. KiCad sources are not published.
 - **Enclosures**: the handheld has a 3D-printed case (two STL parts). The power switch and the web controller are built into ready-made mains enclosures.
 
-| File | Description |
+| Folder | Content |
 | --- | --- |
-| `ESP-S3_KAKU_MASTER_Vx.y` | Handheld Controller firmware |
-| `ESP-S3_KAKU_WEB_MASTER_Vx.y` | Web Controller firmware |
-| `ESP-C3_KAKU_SLAVE_Vx.y` | Power Switch firmware |
-| `ESP_KAKU_MASTER_TOP.stl`, `ESP_KAKU_MASTER_BOTTOM.stl` | Handheld enclosure (3D print) |
-| `ESP_KAKU_PCBS.ZIP` | Gerber files for the 3 boards |
+| [`docs/`](docs/) | Principles, Design and User Manual (PDF) |
+| [`firmware/`](firmware/) | Arduino sketches, one folder per mote (see below) |
+| [`gerber/`](gerber/) | Gerber files for the 3 boards |
+| [`enclosure/`](enclosure/) | STL files for the handheld case |
+
+Firmware folders:
+
+| Mote | Folder |
+| --- | --- |
+| Handheld Controller | [`ESP32-S3_KAKU_MASTER_V2.4`](firmware/ESP32-S3_KAKU_MASTER_V2.4) |
+| Web Controller | [`ESP32_S3_KAKU_WEB_MASTER_v2.1`](firmware/ESP32_S3_KAKU_WEB_MASTER_v2.1) |
+| Power Switch | [`EESP32-C3_KAKU_SLAVE_V2.5`](firmware/EESP32-C3_KAKU_SLAVE_V2.5) |
 
 ## 6. Before you start
 
